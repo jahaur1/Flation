@@ -107,6 +107,24 @@ python reproduce_main_results.py --device cpu
 python reproduce_main_results.py --sites 1015 708
 ```
 
+## Dataset
+
+The hydrometeorological data used in this study are derived from
+the following dataset published by the Hakai Institute:
+
+Korver, M., Haughton, E., Floyd, B., and Giesbrecht, I. (2021).
+*High-resolution hydrometeorological data from seven small coastal
+watersheds, British Columbia, Canada, 2013–2019*. Hakai Institute.
+https://doi.org/10.21966/J99C-9C14
+
+The original dataset is licensed under the
+[Creative Commons Attribution 4.0 International License (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/).
+
 ## License
 
-This project is released under the [MIT License](LICENSE).
+- **Code**: The source code is released under the [MIT License](LICENSE).
+- **Data**: The hydrometeorological data in `data/` are derived
+  from the Hakai Institute dataset and are distributed under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+  See the [Dataset](#dataset) section for attribution and
+  processing details.
