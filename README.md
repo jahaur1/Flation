@@ -1,130 +1,118 @@
-# Flation
+<h1 align="center">Flation</h1>
+<p align="center"><strong>A fluctuation-aware attention network for hourly runoff forecasting</strong></p>
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#model-architecture">Model architecture</a> ·
+  <a href="#training">Training</a> ·
+  <a href="#dataset">Dataset</a> ·
+  <a href="#paper-status">Paper status</a>
+</p>
 
-Official implementation of **Flation** (`target-query` shared-spectrum backbone + `TimeGate` + `STE Floor` + `train-Jensen` post-processing calibration) for hourly short-term runoff forecasting.
+Flation learns from historical data when to rely on recent streamflow trends and when to give more weight to rainfall and other inputs as flow conditions change.
 
-## Repository Structure
+![A multi-peak storm at Station 703. Rainfall is shown above the observed discharge and forecasts from Flation and the baseline models.](assets/storm-703.png)
 
-```text
-.
-├── LICENSE                          # MIT License
-├── README.md                        # Project documentation
-├── requirements.txt                 # Python dependencies
-├── train.py                         # Pure-MSE training (TimeGate + STE floor) + train-Jensen calibration
-├── reproduce_main_results.py        # Evaluate seed-2024 checkpoints on all 5 datasets (raw & train-Jensen)
-├── checkpoints/                     # Seed-2024 pretrained weights for each watershed site
-│   ├── site_1015/seed_2024/best_model.pth
-│   ├── site_708/seed_2024/best_model.pth
-│   ├── site_703/seed_2024/best_model.pth
-│   ├── site_693/seed_2024/best_model.pth
-│   └── site_626/seed_2024/best_model.pth
-├── data/                            # 5 hourly watershed runoff & rainfall datasets
-│   ├── WTS1015_1.csv
-│   ├── WTS708_1.csv
-│   ├── WTS703_1.csv
-│   ├── WTS693_1.csv
-│   └── WTS626_1.csv
-├── reference/
-│   └── expected_main_results.csv    # Reference metrics for automated verification
-└── src/                             # Core model, data pipeline, and evaluation metrics
-    ├── __init__.py
-    ├── cross_transformer.py
-    ├── data.py
-    ├── metrics.py
-    ├── model.py
-    └── patch_layers.py
-```
+## Model architecture
 
-## Environment & Installation
+![Flation architecture showing dual-branch spectral encoding, controlled cross-channel integration attention, TimeGate, the zero-flow floor and optional calibration.](assets/flation-architecture.png)
 
-- **Python**: 3.8+ (verified on Python 3.11+ / CUDA and CPU)
-- **Hardware**: Supports both CPU and NVIDIA CUDA GPUs (CUDA recommended for training from scratch)
+## Quick start
 
-### Setup
+The repository includes the data and pretrained weights. The local test environment used Python 3.11, PyTorch 2.11.0 and CUDA 12.8.
+
+### 1. Clone the repository and create a virtual environment
 
 ```bash
 git clone https://github.com/jahaur1/Flation.git
 cd Flation
-
 python -m venv .venv
-# Linux / macOS:
-source .venv/bin/activate
-# Windows (PowerShell):
-# .\.venv\Scripts\Activate.ps1
-
-pip install --upgrade pip
-pip install -r requirements.txt
 ```
 
-> **Note for GPU users**: If `pip install torch` installs a CPU-only wheel on your platform, install the CUDA-enabled PyTorch build matching your driver from [pytorch.org](https://pytorch.org/get-started/locally/) before running `pip install -r requirements.txt`.
+Activate the virtual environment for your platform.
 
-## Reproducing Main Results
+- **Linux or macOS** — `source .venv/bin/activate`
+- **Windows PowerShell** — `.\.venv\Scripts\Activate.ps1`
 
-All main experimental results across the 5 watershed datasets (`1015`, `708`, `703`, `693`, `626`) can be reproduced directly with a single script using seed 2024:
+To use an NVIDIA GPU, install a compatible [CUDA build of PyTorch](https://pytorch.org/get-started/locally/) before installing the remaining dependencies.
 
-### 1. Evaluate Provided Seed-2024 Checkpoints (Fast, ~20s on GPU)
+### 2. Install dependencies and evaluate the pretrained models
 
 ```bash
+python -m pip install -r requirements.txt
 python reproduce_main_results.py
 ```
 
-This loads the pretrained `target-query` checkpoints under `checkpoints/`, evaluates both the **uncalibrated pure-MSE model** (`jensen=none`, matching Tables 2–3) and **`train-Jensen` post-processing calibration** (`jensen=train`), and verifies the metrics against `reference/expected_main_results.csv`. Results are printed to the terminal only and are not saved to files.
-
-To evaluate only one calibration mode:
-
-```bash
-python reproduce_main_results.py --jensen none    # Uncalibrated pure-MSE Flation
-python reproduce_main_results.py --jensen train   # Flation + train-Jensen
-```
-
-### 2. Train the Model from Scratch
-
-`train.py` trains the `target-query` `ConstrainedE2EFlation` model with pure standardized `log1p`-space MSE (`F.mse_loss`) and estimates the frozen training-split `train-Jensen` calibration factor:
-
-$$f_{\mathrm{tr}} = \exp\!\left(-\tfrac{1}{2}\sigma_{\mathrm{tr}}^2\,\mathrm{Var}(y_{\mathrm{tr}} - \hat{y}_{\mathrm{tr}})\right), \qquad \hat{Q}_{\mathrm{cal}} = \max\!\big((1 + \hat{Q})\, f_{\mathrm{tr}} - 1,\; 0\big).$$
+<details>
+<summary>Select stations, run on CPU or evaluate a single calibration mode</summary>
 
 ```bash
-python train.py
+python reproduce_main_results.py --device cpu --sites 1015 708
+python reproduce_main_results.py --jensen none
+python reproduce_main_results.py --jensen train
 ```
 
-To train and then evaluate against the test split:
+Both modes use the same pretrained weights. Use `--jensen none` to evaluate uncalibrated forecasts. With `--jensen train`, the script estimates a calibration factor from training residuals while keeping the model weights fixed.
+
+</details>
+
+## Training
+
+Run the following command to train a model for each of the five stations from scratch with seed 2024 and compare forecasts before and after calibration.
 
 ```bash
 python reproduce_main_results.py --mode train
 ```
 
-To train across all 5 seeds (`2021–2025`):
+The script saves the summary to `outputs/main_results_summary.csv`.
+
+To save calibrated forecasts for each run in `window24.csv`, use `train.py` directly.
 
 ```bash
+# Train only Station 703 with seed 2024
+python train.py --sites 703 --seeds 2024
+
+# Train all five stations with five seeds per station
 python train.py --seeds 2021 2022 2023 2024 2025
 ```
 
-To run on CPU or on a subset of sites:
+By default, `train.py` saves model weights, calibration factors, forecasts and evaluation metrics under `outputs/train_runs/`.
 
-```bash
-python train.py --device cpu
-python train.py --sites 1015 708
-python reproduce_main_results.py --device cpu
-python reproduce_main_results.py --sites 1015 708
+<details>
+<summary>Training objective and train-Jensen calibration</summary>
+
+Flation applies `log1p` to discharge, standardizes the transformed values and minimizes mean squared error (MSE) on that scale. After checkpoint selection, the training script estimates one calibration factor per station using only the training split.
+
+```text
+factor = exp(-0.5 × σ² × Var(y − ŷ))
+Q_cal  = max((1 + Q_raw) × factor − 1, 0)
 ```
+
+Here, σ is the standard deviation of log-transformed discharge in the training split, and y − ŷ denotes residuals on the standardized log scale. Q_raw and Q_cal denote discharge before and after calibration. The factor is at most one, so calibration can only reduce the forecast or leave it unchanged. See the [calibration code](train.py).
+
+</details>
 
 ## Dataset
 
-The hydrometeorological data used in this study are derived from
-the following dataset published by the Hakai Institute:
+The five monitoring stations are on Calvert and Hecate Islands in British Columbia, Canada. We retained only observations marked *Accepted Value*. Of the seven watersheds in the original dataset, we excluded 819 and 844 because their discharge estimates had greater uncertainty.
 
-Korver, M., Haughton, E., Floyd, B., and Giesbrecht, I. (2021).
-*High-resolution hydrometeorological data from seven small coastal
-watersheds, British Columbia, Canada, 2013–2019*. Hakai Institute.
-https://doi.org/10.21966/J99C-9C14
+**Data source**
 
-The original dataset is licensed under the
-[Creative Commons Attribution 4.0 International License (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/).
+Korver, M., Haughton, E., Floyd, B., and Giesbrecht, I. (2021). [High-resolution hydrometeorological data from seven small coastal watersheds, British Columbia, Canada, 2013–2019](https://doi.org/10.21966/J99C-9C14). Hakai Institute.
+
+## Repository structure
+
+| Path | Contents |
+|:-----|:---------|
+| [`reproduce_main_results.py`](reproduce_main_results.py) | Evaluate pretrained models or retrain and compare forecasts before and after calibration |
+| [`train.py`](train.py) | Train station models, apply TimeGate and the zero-flow floor, and estimate calibration factors |
+| [`src/`](src/) | Spectral encoding, attention, data processing and evaluation metrics |
+| [`data/`](data/) | Hourly observations for five stations in CSV format |
+| [`checkpoints/`](checkpoints/) | One pretrained checkpoint per station, trained with seed 2024 |
+
+## Paper status
+
+Under review
 
 ## License
 
-- **Code**: The source code is released under the [MIT License](LICENSE).
-- **Data**: The hydrometeorological data in `data/` are derived
-  from the Hakai Institute dataset and are distributed under
-  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-  See the [Dataset](#dataset) section for attribution and
-  processing details.
+The code is released under the [MIT License](LICENSE). The derived data in `data/` are distributed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
